@@ -1,5 +1,8 @@
 /bin/
 /dist/
+/frontend/node_modules/
+/frontend/dist/
+/data/
 /coverage.out
 /coverage.html
 *.test

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // Report 是数据库与目标版本域的只读比对结果。
@@ -39,20 +40,79 @@ func (r Report) BusinessStructureMatches() bool {
 	return len(r.MissingColumns) == 0 && len(r.MissingIndexes) == 0
 }
 
-// Migrate 显式迁移指定版本域，不修改其他命名空间的台账或业务表。
+// Migrate 按显式步骤迁移指定版本域。所有步骤与版本记录在同一事务内完成，
+// 提交前再次校验；任一步失败都会回滚本次调用的全部变更。
 func Migrate(db *gorm.DB, set Set) error {
 	normalized, err := Normalize(db, set)
 	if err != nil {
 		return err
 	}
 	set = normalized
-
-	models := append([]interface{}{}, set.Models...)
-	models = append(models, ledgerModel(set.Namespace))
-	if err := db.AutoMigrate(models...); err != nil {
-		return err
+	if len(set.Models) > 0 && len(set.Steps) == 0 {
+		return fmt.Errorf("schema 命名空间 %q 包含业务模型，必须声明显式迁移步骤", set.Namespace)
 	}
-	return recordVersion(db, set.Namespace, set.Version, "explicit migrate")
+
+	return db.Transaction(func(tx *gorm.DB) error {
+		if !tx.Migrator().HasTable(ledgerModel(set.Namespace)) {
+			if err := tx.Migrator().CreateTable(ledgerModel(set.Namespace)); err != nil {
+				return fmt.Errorf("创建 %s 失败: %w", LedgerTable(set.Namespace), err)
+			}
+		}
+		current, err := currentVersion(tx, set.Namespace)
+		if err != nil {
+			return err
+		}
+		if current > set.Version {
+			return fmt.Errorf("schema 命名空间 %q 的数据库版本 %d 高于程序版本 %d", set.Namespace, current, set.Version)
+		}
+
+		if len(set.Steps) == 0 {
+			if err := recordVersion(tx, set.Namespace, set.Version, "explicit migrate"); err != nil {
+				return err
+			}
+		} else {
+			for _, step := range set.Steps {
+				if step.Version <= current {
+					// 0.1.x 只记录最终版本；为旧库补齐历史台账，但不重放已应用步骤。
+					if err := recordVersion(tx, set.Namespace, step.Version, step.Name); err != nil {
+						return err
+					}
+					continue
+				}
+				if step.Version != current+1 {
+					return fmt.Errorf("schema 命名空间 %q 的版本台账不连续：当前 %d，下一步 %d", set.Namespace, current, step.Version)
+				}
+				if len(step.Models) > 0 {
+					if err := tx.Migrator().CreateTable(step.Models...); err != nil {
+						return fmt.Errorf("执行迁移 %d %s 失败: %w", step.Version, step.Name, err)
+					}
+				}
+				for _, sql := range step.SQL {
+					if strings.TrimSpace(sql) == "" {
+						return fmt.Errorf("迁移 %d %s 包含空 SQL", step.Version, step.Name)
+					}
+					if err := tx.Exec(sql).Error; err != nil {
+						return fmt.Errorf("执行迁移 %d %s SQL 失败: %w", step.Version, step.Name, err)
+					}
+				}
+				if step.After != nil {
+					if err := step.After(tx); err != nil {
+						return fmt.Errorf("执行迁移 %d %s 后续处理失败: %w", step.Version, step.Name, err)
+					}
+				}
+				if err := recordVersion(tx, set.Namespace, step.Version, step.Name); err != nil {
+					return err
+				}
+				current = step.Version
+			}
+		}
+		if set.Finalize != nil {
+			if err := set.Finalize(tx); err != nil {
+				return fmt.Errorf("执行 schema 命名空间 %q 的提交前处理失败: %w", set.Namespace, err)
+			}
+		}
+		return Verify(tx, set)
+	})
 }
 
 // Inspect 只读比对指定版本域，不修改数据库。
@@ -116,19 +176,37 @@ func Baseline(db *gorm.DB, set Set) error {
 	}
 	set = normalized
 
-	report, err := Inspect(db, set)
-	if err != nil {
-		return err
-	}
-	if !report.BusinessStructureMatches() {
-		return fmt.Errorf("拒绝建立版本基线：业务表结构与代码不一致：%s", report.String())
-	}
-	if !db.Migrator().HasTable(ledgerModel(set.Namespace)) {
-		if err := db.Migrator().CreateTable(ledgerModel(set.Namespace)); err != nil {
-			return fmt.Errorf("创建 %s 失败: %w", LedgerTable(set.Namespace), err)
+	return db.Transaction(func(tx *gorm.DB) error {
+		report, err := Inspect(tx, set)
+		if err != nil {
+			return err
 		}
-	}
-	return recordVersion(db, set.Namespace, set.Version, "baseline")
+		if !report.BusinessStructureMatches() {
+			return fmt.Errorf("拒绝建立版本基线：业务表结构与代码不一致：%s", report.String())
+		}
+		if !tx.Migrator().HasTable(ledgerModel(set.Namespace)) {
+			if err := tx.Migrator().CreateTable(ledgerModel(set.Namespace)); err != nil {
+				return fmt.Errorf("创建 %s 失败: %w", LedgerTable(set.Namespace), err)
+			}
+		}
+		if len(set.Steps) == 0 {
+			if err := recordVersion(tx, set.Namespace, set.Version, "baseline"); err != nil {
+				return err
+			}
+		} else {
+			for _, step := range set.Steps {
+				if err := recordVersion(tx, set.Namespace, step.Version, step.Name); err != nil {
+					return err
+				}
+			}
+		}
+		if set.Finalize != nil {
+			if err := set.Finalize(tx); err != nil {
+				return fmt.Errorf("执行 schema 命名空间 %q 的提交前处理失败: %w", set.Namespace, err)
+			}
+		}
+		return Verify(tx, set)
+	})
 }
 
 // Verify 只读校验指定版本域，不修改数据库。
@@ -163,23 +241,23 @@ func (r Report) String() string {
 	return builder.String()
 }
 
+func currentVersion(db *gorm.DB, namespace Namespace) (int, error) {
+	table := LedgerTable(namespace)
+	var versions []int
+	if err := db.Table(table).Order("version").Pluck("version", &versions).Error; err != nil {
+		return 0, fmt.Errorf("读取 %s 失败: %w", table, err)
+	}
+	if len(versions) == 0 {
+		return 0, nil
+	}
+	return versions[len(versions)-1], nil
+}
+
 func recordVersion(db *gorm.DB, namespace Namespace, version int, description string) error {
 	table := LedgerTable(namespace)
-	var existing Migration
-	err := db.Table(table).Where("version = ?", version).First(&existing).Error
-	switch {
-	case errors.Is(err, gorm.ErrRecordNotFound):
-		return db.Table(table).Create(&Migration{
-			Version:     version,
-			AppliedAt:   time.Now().UTC(),
-			Description: description,
-		}).Error
-	case err != nil:
-		return err
-	default:
-		return db.Table(table).Where("version = ?", version).Updates(map[string]interface{}{
-			"applied_at":  time.Now().UTC(),
-			"description": description,
-		}).Error
-	}
+	return db.Table(table).Clauses(clause.OnConflict{DoNothing: true}).Create(&Migration{
+		Version:     version,
+		AppliedAt:   time.Now().UTC(),
+		Description: description,
+	}).Error
 }

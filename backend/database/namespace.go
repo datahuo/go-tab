@@ -18,11 +18,23 @@ const (
 	Customer Namespace = "customer"
 )
 
+// MigrationStep 是一个不可跳过的显式迁移步骤。Models 使用 CreateTable 创建，SQL 与 After 在同一事务内执行。
+type MigrationStep struct {
+	Version int
+	Name    string
+	Models  []interface{}
+	SQL     []string
+	After   func(tx *gorm.DB) error
+}
+
 // Set 描述一个版本域的迁移目标。Models 只放业务模型，台账模型由迁移器补充。
 type Set struct {
 	Namespace Namespace
 	Version   int
 	Models    []interface{}
+	Steps     []MigrationStep
+	// Finalize 在每次迁移（包括无新步骤的重复执行）中于提交前运行，用于幂等目录同步。
+	Finalize func(tx *gorm.DB) error
 }
 
 // Migration 是 core 命名空间的版本台账。
@@ -82,6 +94,45 @@ func Normalize(db *gorm.DB, set Set) (Set, error) {
 	}
 
 	set.Models = append([]interface{}(nil), set.Models...)
+	if len(set.Steps) > 0 {
+		if len(set.Steps) != set.Version {
+			return Set{}, fmt.Errorf("schema 命名空间 %q 的迁移步骤必须连续覆盖 1–%d", set.Namespace, set.Version)
+		}
+		modelTables := make(map[string]struct{}, len(set.Models))
+		for _, model := range set.Models {
+			statement := &gorm.Statement{DB: db}
+			if err := statement.Parse(model); err != nil {
+				return Set{}, fmt.Errorf("解析 schema 命名空间 %q 的模型失败: %w", set.Namespace, err)
+			}
+			modelTables[statement.Schema.Table] = struct{}{}
+		}
+		stepTables := make(map[string]struct{}, len(set.Models))
+		for index, step := range set.Steps {
+			if step.Version != index+1 || strings.TrimSpace(step.Name) == "" {
+				return Set{}, fmt.Errorf("schema 命名空间 %q 的迁移步骤必须按版本 1–%d 连续排列并包含名称", set.Namespace, set.Version)
+			}
+			for _, model := range step.Models {
+				statement := &gorm.Statement{DB: db}
+				if err := statement.Parse(model); err != nil {
+					return Set{}, fmt.Errorf("解析 schema 命名空间 %q 的迁移模型失败: %w", set.Namespace, err)
+				}
+				table := statement.Schema.Table
+				if _, ok := modelTables[table]; !ok {
+					return Set{}, fmt.Errorf("schema 命名空间 %q 的迁移步骤包含未声明模型表 %q", set.Namespace, table)
+				}
+				if _, exists := stepTables[table]; exists {
+					return Set{}, fmt.Errorf("schema 命名空间 %q 的迁移步骤重复注册表 %q", set.Namespace, table)
+				}
+				stepTables[table] = struct{}{}
+			}
+		}
+		for table := range modelTables {
+			if _, ok := stepTables[table]; !ok {
+				return Set{}, fmt.Errorf("schema 命名空间 %q 的模型表 %q 未分配迁移步骤", set.Namespace, table)
+			}
+		}
+		set.Steps = append([]MigrationStep(nil), set.Steps...)
+	}
 	return set, nil
 }
 

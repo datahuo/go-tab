@@ -1,0 +1,38 @@
+{
+  "name": "@go-tab/web",
+  "version": "1.0.0",
+  "private": true,
+  "packageManager": "pnpm@12.14.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "check": "tsc --noEmit",
+    "check:engines": "node scripts/check-engine-registry.mjs",
+    "check:shell": "node scripts/check-shell-registry.mjs",
+    "check:boards": "node scripts/check-boards.mjs",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@ant-design/icons": "6.3.4",
+    "@codemirror/commands": "^6.11.2",
+    "@codemirror/lang-sql": "^6.10.0",
+    "@codemirror/language": "^6.13.1",
+    "@codemirror/search": "^6.7.3",
+    "@codemirror/state": "^6.7.6",
+    "@codemirror/view": "^6.44.2",
+    "@lezer/highlight": "^1.2.5",
+    "@visactor/vtable": "1.26.0",
+    "antd": "6.6.7",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "react-router-dom": "7.13.1"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.11",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "typescript": "7.0.2",
+    "vite": "8.4.0"
+  }
+}

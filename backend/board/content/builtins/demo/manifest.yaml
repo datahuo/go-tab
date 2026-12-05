@@ -1,0 +1,25 @@
+id: demo-operations
+version: 1
+name: 开源演示看板
+description: 完全由 manifest 与内容包装配的只读演示看板，数据使用 9999 哨兵值。
+order: 10
+required_permission: board.read
+widgets:
+  - id: revenue
+    type: metric
+    title: 演示营收
+    description: 内容查询 demo-operations:revenue 的演示指标。
+    format: number
+    order: 10
+    binding:
+      query_key: revenue
+      params: {}
+  - id: monthly-trend
+    type: table
+    title: 月度演示趋势
+    description: 内容查询 demo-operations:monthly_trend 的演示明细。
+    format: table
+    order: 20
+    binding:
+      query_key: monthly_trend
+      params: {}

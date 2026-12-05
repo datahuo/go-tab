@@ -1,0 +1,16 @@
+id: pro-operations
+version: 1
+name: 专业版运营看板
+description: 仅在显式 pro 授权后装配的专业版示例内容包。
+order: 20
+required_permission: pro.board.read
+widgets:
+  - id: readiness
+    type: metric
+    title: 运营就绪度
+    description: 专业版示例就绪度指标；4242 表示演示哨兵值。
+    format: number
+    order: 10
+    binding:
+      query_key: readiness
+      params: {}

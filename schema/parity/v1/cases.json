@@ -1,0 +1,205 @@
+{
+  "version": "v1",
+  "cases": [
+    {
+      "id": "auth-login-valid",
+      "slice": "auth",
+      "operation": "login",
+      "input": {
+        "username": "admin",
+        "password": "{{ADMIN_PASSWORD}}"
+      },
+      "secrets": ["{{ADMIN_PASSWORD}}"],
+      "expect": {
+        "outcome": "success",
+        "identity": "authenticated",
+        "credential_leak": false
+      }
+    },
+    {
+      "id": "auth-login-invalid",
+      "slice": "auth",
+      "operation": "login",
+      "input": {
+        "username": "admin",
+        "password": "definitely-wrong-{{RUN_ID}}"
+      },
+      "secrets": ["definitely-wrong-{{RUN_ID}}"],
+      "expect": {
+        "outcome": "invalid_credentials",
+        "credential_leak": false
+      }
+    },
+    {
+      "id": "auth-me-anonymous",
+      "slice": "auth",
+      "operation": "me",
+      "input": {
+        "authenticated": false
+      },
+      "expect": {
+        "outcome": "unauthenticated",
+        "identity": "unauthenticated"
+      }
+    },
+    {
+      "id": "auth-me-authenticated",
+      "slice": "auth",
+      "operation": "me",
+      "input": {
+        "authenticated": true
+      },
+      "expect": {
+        "outcome": "success",
+        "identity": "authenticated"
+      }
+    },
+    {
+      "id": "datasource-create",
+      "slice": "datasource",
+      "operation": "create",
+      "input": {
+        "name": "parity-ds-{{RUN_ID}}",
+        "description": "dual-repo parity fixture",
+        "driver": "sqlite",
+        "dsn": "{{SQLITE_PATH}}",
+        "password": "{{DS_PASSWORD}}",
+        "enabled": true,
+        "legacy": {
+          "type": "sqlite",
+          "host": "{{SQLITE_PATH}}",
+          "port": "",
+          "username": "",
+          "database": "",
+          "active": 1
+        }
+      },
+      "secrets": ["{{DS_PASSWORD}}"],
+      "expect": {
+        "outcome": "success",
+        "name": "parity-ds-{{RUN_ID}}",
+        "driver": "sqlite",
+        "enabled": true,
+        "credential_leak": false
+      }
+    },
+    {
+      "id": "datasource-list",
+      "slice": "datasource",
+      "operation": "list",
+      "input": {
+        "name": "parity-ds-{{RUN_ID}}"
+      },
+      "secrets": ["{{DS_PASSWORD}}"],
+      "expect": {
+        "outcome": "success",
+        "contains": "parity-ds-{{RUN_ID}}",
+        "credential_leak": false
+      }
+    },
+    {
+      "id": "datasource-test",
+      "slice": "datasource",
+      "operation": "test",
+      "input": {},
+      "expect": {
+        "outcome": "success",
+        "status": "ok"
+      }
+    },
+    {
+      "id": "query-select",
+      "slice": "query",
+      "operation": "execute",
+      "input": {
+        "name": "parity-query-select-{{RUN_ID}}",
+        "sql": "SELECT 7 AS answer",
+        "params": {},
+        "param_schema": {}
+      },
+      "expect": {
+        "outcome": "success",
+        "columns": ["answer"],
+        "rows": [{"answer": 7}],
+        "truncated": false
+      }
+    },
+    {
+      "id": "query-write-boundary",
+      "slice": "query",
+      "operation": "execute",
+      "input": {
+        "name": "parity-query-write-{{RUN_ID}}",
+        "sql": "DELETE FROM parity_seed",
+        "params": {},
+        "param_schema": {}
+      },
+      "expect": {
+        "outcome": "query_rejected"
+      },
+      "expect_legacy": {
+        "outcome": "success",
+        "rows": [],
+        "truncated": false
+      }
+    },
+    {
+      "id": "mount-create",
+      "slice": "mount",
+      "operation": "create",
+      "input": {
+        "name": "parity-mount-{{RUN_ID}}",
+        "description": "dual-repo mount projection",
+        "engine": "antd-table",
+        "sql": "SELECT 7 AS answer",
+        "params": {},
+        "config": {},
+        "legacy": {
+          "api_route": "parity/mount/{{RUN_ID}}",
+          "main_table": "",
+          "binding_key": "parity-mount",
+          "params": {},
+          "config_text": "{}",
+          "active": 1
+        }
+      },
+      "expect": {
+        "outcome": "success",
+        "name": "parity-mount-{{RUN_ID}}",
+        "has_sql": true
+      }
+    },
+    {
+      "id": "mount-query",
+      "slice": "mount",
+      "operation": "query",
+      "input": {
+        "params": {}
+      },
+      "expect": {
+        "outcome": "success",
+        "columns": ["answer"],
+        "rows": [{"answer": 7}],
+        "truncated": false
+      }
+    },
+    {
+      "id": "mount-delete",
+      "slice": "mount",
+      "operation": "delete",
+      "input": {},
+      "expect": {
+        "outcome": "success"
+      }
+    },
+    {
+      "id": "datasource-delete",
+      "slice": "datasource",
+      "operation": "delete",
+      "input": {},
+      "expect": {
+        "outcome": "success"
+      }
+    }
+  ]
+}

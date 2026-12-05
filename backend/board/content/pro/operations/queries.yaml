@@ -1,0 +1,10 @@
+data_source:
+  name: pro-operations-content
+  description: 专业版示例内容包使用的只读 SQLite 数据源。
+queries:
+  - key: readiness
+    name: pro-operations:readiness
+    description: 专业版示例就绪度；4242 表示演示哨兵值。
+    sql: |
+      SELECT 4242 AS readiness_score
+    param_schema: {}

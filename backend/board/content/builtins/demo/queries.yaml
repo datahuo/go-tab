@@ -1,0 +1,20 @@
+data_source:
+  name: demo-operations-content
+  description: 开源演示内容包使用的只读 SQLite 数据源。
+queries:
+  - key: revenue
+    name: demo-operations:revenue
+    description: 演示营收指标；9999 表示演示哨兵值。
+    sql: |
+      SELECT 9999 AS amount, 9999 AS order_count
+    param_schema: {}
+  - key: monthly_trend
+    name: demo-operations:monthly_trend
+    description: 演示月度趋势；9999 表示演示哨兵值。
+    sql: |
+      SELECT '2026-01' AS month, 9999 AS amount, 9999 AS order_count
+      UNION ALL
+      SELECT '2026-02' AS month, 9999 AS amount, 9999 AS order_count
+      UNION ALL
+      SELECT '2026-03' AS month, 9999 AS amount, 9999 AS order_count
+    param_schema: {}

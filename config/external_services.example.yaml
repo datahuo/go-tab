@@ -1,0 +1,38 @@
+# 通用外部服务配置示例（文件名含 .example 不会被加载；复制去掉 .example 即生效）
+#
+# 推荐用目录形式，便于多人协作：每人维护自己的文件、无需 merge 同一个文件：
+#   config/external_services.d/*.yaml
+# 目录下每个 .yaml/.yml 都是一份独立配置，启动时按文件名顺序全部合并；
+# name 重复会报错，避免互相覆盖。忽略隐藏文件、*.example.*、非 yaml 文件。
+#
+# 也兼容单文件形式（向后兼容）：config/external_services.yaml
+# 两种方式可同时存在，会一起合并。
+#
+# 环境变量 EXTERNAL_SERVICES_CONFIG 可指向单个文件或整个目录。
+# 都没有配置 = 不注册任何服务，主后端对外部服务零感知。
+#
+# token 是共享密钥：主后端在健康检查时注入 X-External-Token，
+# 上游据此只信任本机请求。上游必须只监听回环地址并校验 token。
+# token 不会出现在任何 API 响应、日志或审计中。
+#
+# ---- 单个文件的内容格式 ----
+# services:
+#   - name: ai-assistant
+#     display_name: "AI 助手"
+#     description: "智能对话与数据分析助手"
+#     base_url: "http://127.0.0.1:9009/api/ai"
+#     enabled: true
+#     health_path: "/health"
+#     icon: "robot"
+#     capabilities:
+#       - chat
+#       - catalog
+#       - lineage
+#     entry_points:
+#       - label: "对话"
+#         path: "/"
+#         description: "与 AI 助手对话"
+#       - label: "资产目录"
+#         path: "/catalog"
+#         description: "浏览数据资产目录"
+#     token: "change-me"
